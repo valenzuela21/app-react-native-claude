@@ -34,6 +34,8 @@ docs/
 │   └── native-modules.md
 │
 └── requirements/
+    ├── business-rules.md
+    └── functional-requirements.md
 ```
 
 ## 3. Architecture
@@ -72,9 +74,14 @@ Technical references provide guidance for specific technologies and application 
 
 ## 6. Requirements
 
-The `requirements/` directory is reserved for functional and non-functional requirements.
+The `requirements/` directory contains the functional and non-functional requirements.
 
-No requirements are defined in this directory yet.
+| Document | Description |
+|---|---|
+| [Business Rules](docs/requeriments/business-rules.md) | Multi-tenancy, vehicles, drivers, telemetry, monitoring, alerts, and audit rules. Initial proposal pending business validation. |
+| [Functional Requirements](docs/requeriments/functional-requirements.md) | Functional modules (authentication, companies, vehicles, drivers, monitoring, telemetry, alerts, reports), implementation workflow, and feature status values. |
+
+These documents are written in Spanish.
 
 New requirements must be based on confirmed product specifications or approved technical decisions.
 
