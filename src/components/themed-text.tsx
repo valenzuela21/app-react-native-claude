@@ -3,8 +3,22 @@ import { Platform, StyleSheet, Text, type TextProps } from 'react-native';
 import { Fonts, ThemeColor } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 
+export type ThemedTextType =
+  | 'default'
+  | 'title'
+  | 'small'
+  | 'smallBold'
+  | 'subtitle'
+  | 'heading'
+  | 'caption'
+  | 'plate'
+  | 'metric'
+  | 'link'
+  | 'linkPrimary'
+  | 'code';
+
 export type ThemedTextProps = TextProps & {
-  type?: 'default' | 'title' | 'small' | 'smallBold' | 'subtitle' | 'link' | 'linkPrimary' | 'code';
+  type?: ThemedTextType;
   themeColor?: ThemeColor;
 };
 
@@ -31,14 +45,45 @@ const styles = StyleSheet.create({
     fontWeight: 500,
   },
   title: {
-    fontSize: 48,
-    fontWeight: 600,
-    lineHeight: 52,
+    fontSize: 30,
+    fontWeight: 700,
+    lineHeight: 36,
+    letterSpacing: -0.5,
   },
   subtitle: {
-    fontSize: 32,
-    lineHeight: 44,
+    fontSize: 24,
+    lineHeight: 30,
+    fontWeight: 700,
+    letterSpacing: -0.3,
+  },
+  /** Card and section titles. */
+  heading: {
+    fontSize: 17,
+    lineHeight: 24,
     fontWeight: 600,
+  },
+  /** Eyebrow label above a value or a group of rows. */
+  caption: {
+    fontSize: 11,
+    lineHeight: 16,
+    fontWeight: 700,
+    letterSpacing: 0.8,
+    textTransform: 'uppercase',
+  },
+  /** License plates: monospaced so characters line up between rows. */
+  plate: {
+    fontFamily: Fonts.mono,
+    fontSize: 17,
+    lineHeight: 24,
+    fontWeight: 700,
+    letterSpacing: 1.2,
+  },
+  /** Large figure inside a metric tile. */
+  metric: {
+    fontSize: 20,
+    lineHeight: 26,
+    fontWeight: 700,
+    letterSpacing: -0.2,
   },
   link: {
     lineHeight: 30,

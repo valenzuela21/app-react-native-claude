@@ -53,9 +53,10 @@ Documents defining how the application should be developed, tested, and secured.
 
 | Document | Description |
 |---|---|
-| [Coding Standards](development/coding-standards.md) | Naming conventions, TypeScript rules, architecture, and implementation standards. |
-| [Testing Strategy](development/testing-strategy.md) | Unit, component, integration, and end-to-end testing guidelines. |
-| [Security](development/security.md) | Authentication, secure storage, authorization, data protection, and platform security. |
+| [Coding Standards](docs/development/coding-standards.md) | Naming conventions, TypeScript rules, architecture, and implementation standards. |
+| [Testing Strategy](docs/development/testing-strategy.md) | Unit, component, integration, and end-to-end testing guidelines. |
+| [Security](docs/development/security.md) | Authentication, secure storage, authorization, data protection, and platform security. |
+| [MVP Implementation Notes](docs/development/mvp-implementation.md) | What the mobile MVP actually implements, the decisions taken, and the open backend contract questions. |
 
 ## 5. Technical References
 
