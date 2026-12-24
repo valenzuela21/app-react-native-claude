@@ -1,5 +1,11 @@
 import { ContractError } from '@/core/api/errors';
-import { isRecord, readFirstBoolean, readFirstString, unwrapData } from '@/core/api/types';
+import {
+  findRecordArray,
+  isRecord,
+  readFirstBoolean,
+  readFirstString,
+  unwrapData,
+} from '@/core/api/types';
 
 import type { Company, NewCompany } from '../../domain/entities/company';
 
@@ -43,6 +49,51 @@ export function parseCompanyResponse(payload: unknown): Company {
   const data = unwrapData(payload);
   const source = isRecord(data) && isRecord(data.company) ? data.company : data;
   return parseCompany(source);
+}
+
+/**
+ * Parses a page of companies.
+ *
+ * The list envelope is unconfirmed (§11), so the item array is located among
+ * the common container keys, and a row that cannot be parsed is skipped rather
+ * than failing the whole page.
+ */
+export function parseCompanyListResponse(payload: unknown): Company[] {
+  const data = unwrapData(payload);
+  const items = findRecordArray(data);
+
+  if (items === null) {
+    throw new ContractError('items', 'Company list response had an unexpected shape');
+  }
+
+  const companies: Company[] = [];
+
+  for (const item of items) {
+    try {
+      companies.push(parseCompany(item));
+    } catch {
+      continue;
+    }
+  }
+
+  return companies;
+}
+
+/** Query string for `GET /companies`, using only the documented parameters (§4.1). */
+export function toCompanyListParams(query: {
+  page?: number;
+  pageSize?: number;
+  search?: string;
+  isActive?: boolean;
+}): Record<string, string | number | boolean> {
+  const params: Record<string, string | number | boolean> = {};
+
+  if (query.page !== undefined) params.page = query.page;
+  if (query.pageSize !== undefined) params.page_size = query.pageSize;
+  if (query.search !== undefined) params.search = query.search;
+  if (query.isActive !== undefined) params.is_active = query.isActive;
+
+  return params;
 }
 
 /**

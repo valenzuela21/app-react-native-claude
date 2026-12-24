@@ -9,6 +9,9 @@
  * the application package. Never put secrets here.
  */
 
+import Constants from 'expo-constants';
+import { Platform } from 'react-native';
+
 function trimTrailingSlash(value: string): string {
   return value.replace(/\/+$/, '');
 }
@@ -17,14 +20,78 @@ function ensureLeadingSlash(value: string): string {
   return value.startsWith('/') ? value : `/${value}`;
 }
 
-/** Development default documented in `docs/aquitecture/backend-architecture.md`. */
+/**
+ * Last-resort fallback: the development default documented in
+ * `docs/aquitecture/backend-architecture.md` §1. The real backend address
+ * belongs in `.env` / `.env.local`, never in a source file, so that changing
+ * hosts never requires a code change.
+ */
 const DEFAULT_API_BASE_URL = 'http://localhost:8080';
 const DEFAULT_API_VERSION = '/api/v1';
 const DEFAULT_REQUEST_TIMEOUT_MS = 15000;
 
-export const API_BASE_URL = trimTrailingSlash(
-  process.env.EXPO_PUBLIC_API_BASE_URL || DEFAULT_API_BASE_URL
-);
+/** Port the backend listens on while developing (§1). */
+const DEFAULT_DEV_API_PORT = '8080';
+
+/**
+ * Hostname of the development server that served this bundle, for example
+ * `192.168.40.50` out of `192.168.40.50:8081`.
+ *
+ * `hostUri` is only present while running against `@expo/cli`.
+ */
+function readDevServerHostname(): string | null {
+  const hostUri = Constants.expoConfig?.hostUri;
+
+  if (typeof hostUri !== 'string' || hostUri.length === 0) {
+    return null;
+  }
+
+  // `hostUri` can carry a path or a query (`host:port/--/path`), and an IPv6
+  // host arrives bracketed (`[::1]:8081`).
+  const authority = hostUri.split('/')[0].split('?')[0];
+  const hostname = /^(\[[^\]]+\]|[^:]+)(?::\d+)?$/.exec(authority)?.[1];
+
+  return hostname && hostname.length > 0 ? hostname : null;
+}
+
+/**
+ * Resolves the backend base URL.
+ *
+ * Order of precedence:
+ *  1. `EXPO_PUBLIC_API_BASE_URL`, which always wins — it is how staging and
+ *     production are pointed at their own backends.
+ *  2. In development on a device, the host that served the bundle. On a phone
+ *     `localhost` is the phone itself, so a backend running on the development
+ *     machine is unreachable under that name: every request fails with no
+ *     response at all, while the same build works in a desktop browser. Reusing
+ *     the Metro host removes that whole class of failure, and it follows the
+ *     machine's address across networks without a per-developer env file.
+ *  3. The documented `localhost` default.
+ *
+ * Web is deliberately excluded from step 2: `web.output` is `"server"`, so the
+ * value must be identical on the server and in the browser or hydration would
+ * mismatch — and there the browser and the backend already share a host.
+ */
+function resolveApiBaseUrl(): string {
+  const configured = process.env.EXPO_PUBLIC_API_BASE_URL;
+
+  if (configured) {
+    return configured;
+  }
+
+  if (__DEV__ && Platform.OS !== 'web') {
+    const hostname = readDevServerHostname();
+    const port = process.env.EXPO_PUBLIC_API_DEV_PORT || DEFAULT_DEV_API_PORT;
+
+    if (hostname) {
+      return `http://${hostname}:${port}`;
+    }
+  }
+
+  return DEFAULT_API_BASE_URL;
+}
+
+export const API_BASE_URL = trimTrailingSlash(resolveApiBaseUrl());
 
 export const API_VERSION = ensureLeadingSlash(
   process.env.EXPO_PUBLIC_API_VERSION || DEFAULT_API_VERSION
@@ -79,6 +146,18 @@ export interface EnvIssue {
 }
 
 /**
+ * Loopback and private (RFC 1918) addresses, plus `10.0.2.2`, which is how an
+ * Android emulator reaches its host. Plain HTTP to any of these stays inside the
+ * development network, so it does not deserve the same warning as cleartext to
+ * a host on the public internet.
+ */
+function isPrivateHost(url: string): boolean {
+  return /^https?:\/\/(localhost|127\.\d+\.\d+\.\d+|10\.\d+\.\d+\.\d+|192\.168\.\d+\.\d+|172\.(1[6-9]|2\d|3[01])\.\d+\.\d+|\[::1\])(:|\/|$)/.test(
+    url
+  );
+}
+
+/**
  * Validates configuration during application startup, as required by
  * `docs/development/security.md` §11. Returns issues instead of throwing so the
  * UI can surface them without blocking a developer running against localhost.
@@ -93,8 +172,6 @@ export function validateEnvConfig(): EnvIssue[] {
     });
   }
 
-  const isLoopback = /^https?:\/\/(localhost|127\.0\.0\.1|10\.0\.2\.2)(:|$)/.test(API_BASE_URL);
-
   if (!__DEV__ && API_BASE_URL.startsWith('http://')) {
     issues.push({
       level: 'error',
@@ -102,10 +179,10 @@ export function validateEnvConfig(): EnvIssue[] {
     });
   }
 
-  if (__DEV__ && API_BASE_URL.startsWith('http://') && !isLoopback) {
+  if (__DEV__ && API_BASE_URL.startsWith('http://') && !isPrivateHost(API_BASE_URL)) {
     issues.push({
       level: 'warning',
-      message: `Using plain HTTP against a non-local host (${API_BASE_URL}).`,
+      message: `Using plain HTTP against a host outside the local network (${API_BASE_URL}).`,
     });
   }
 

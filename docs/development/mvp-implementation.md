@@ -17,13 +17,14 @@ the two ever disagree, the code wins and this file must be corrected.
 | Vehicle list | COMPLETED | `GET /vehicles`, plate + status filters, pagination. |
 | Vehicle detail | COMPLETED | `GET /vehicles/:vehicleId`. |
 | Vehicle creation | COMPLETED | `POST /vehicles`, form at `/vehicle/new`. Online only. |
-| Company creation | COMPLETED | `POST /companies`, form at `/company/new`, `platform_admin` only. |
+| Company list | COMPLETED | `GET /companies` at `/company`, search + `is_active` filters, paged. |
+| Company creation | COMPLETED | `POST /companies`, modal on `/company` + form at `/company/new`. |
 | GPS capture (foreground) | COMPLETED | Validated, stored before any transmission. |
 | Local persistence | COMPLETED | SQLite on native, in-memory on web. |
 | Trip metrics | COMPLETED | Derived on-device from stored records. |
 | Batch synchronization | BLOCKED | Pipeline complete; **ingestion endpoint undocumented**. |
 | Password recovery | PENDING | No endpoint documented. |
-| Company list / update | PENDING | `GET`/`PATCH /companies` not implemented in the app. |
+| Company detail / update | PENDING | `GET`/`PATCH /companies/:id` not implemented in the app. |
 | Vehicle update / delete | PENDING | `PATCH`/`DELETE /vehicles/:id` not implemented in the app. |
 | Driver management | PENDING | Out of MVP scope. |
 | Alerts, geofencing, reports | PENDING | No endpoints documented. |
@@ -40,7 +41,9 @@ src/
 │   ├── _layout.tsx           # composition root + protected routes
 │   ├── login.tsx
 │   ├── (tabs)/               # index (fleet) | tracking | account
-│   ├── company/new.tsx       # company registration (platform_admin)
+│   ├── company/
+│   │   ├── index.tsx         # company list + creation modal
+│   │   └── new.tsx           # company registration (platform_admin)
 │   └── vehicle/
 │       ├── [vehicleId].tsx
 │       └── new.tsx           # vehicle registration
@@ -124,10 +127,35 @@ creating a vehicle (§5.2 forbids it), `is_active` is never sent when creating a
 company (§4.4 reserves it for `platform_admin` updates), and no company
 identifier is ever sent at all — the token defines the tenant (§7).
 
-**Role gating is presentation only.** The "Crear empresa" entry appears in the
-account screen for `platform_admin`, and the company form warns other roles
-before they submit. Neither is a security boundary: the backend decides, and a
-403 is surfaced with the documented explanation.
+**Role gating is presentation only.** The "Crear empresa" entry appears for
+`platform_admin`, and the company form warns other roles before they submit.
+Neither is a security boundary: the backend decides, and a 403 is surfaced with
+the documented explanation.
+
+**Company list adapts to the §4.1 rule.** A user without `platform_admin`
+receives only their own company, and the total is 1 *regardless of the filters
+sent*. Rendering a search box and an `is_active` filter the backend ignores
+would read as a bug, so for those roles the list renders neither — just their
+company and a note saying the server decides what is visible. The account screen
+links every role to `/company`: `company_admin` and `operator` get a read-only
+view of their own company.
+
+**Company pages are appended, not totalled.** The list uses `useInfiniteQuery`
+with a "Cargar más" action, because the response envelope reports no total —
+`hasMore` is inferred from a full page, exactly as in the fleet list. Rows are
+de-duplicated by id while flattening the pages, so a backend that ignored `page`
+could not produce duplicate list keys. Company rows are not pressable:
+`GET /companies/:companyId` (§4.3) is not wired into the app.
+
+**One form, two hosts.** `CompanyForm` owns the fields, the validation and the
+409/403 mapping. The modal on `/company` and the `/company/new` route both
+render it, so the two entry points cannot drift apart. The route is kept because
+it is a real URL that survives a deep link and a web reload, which a modal is
+not. The modal refuses to close while the request is in flight — unmounting the
+form would discard the outcome of a creation the backend is already processing.
+React Native's `Modal` renders nothing while hidden and `react-native-web`
+creates its portal only behind a DOM check, so it adds nothing to the
+server-rendered markup.
 
 **Design system in `components/ui`.** Cards, banners, metric tiles, skeletons,
 plate badges, the segmented filter and the screen header live there as
@@ -216,6 +244,12 @@ still needs backend confirmation:
 5. Any format or length rule for `tax_id`, `phone` and `vin`, and any accepted
    range for `year`. None are documented; the app only trims and normalizes
    case, plus a local 1900–(current year + 1) typo guard on `year`.
+6. **What `search` matches on `GET /companies`** (§4.1 only calls it a "search
+   filter"). The field is labelled "Nombre o NIT" in the UI, which is a guess
+   about the backend's behaviour, not a contract.
+7. Whether `GET /companies` has a `page_size` ceiling. §4.1 documents none — the
+   100 limit belongs to `GET /vehicles` (§5.1) — so no maximum is enforced
+   locally and the app requests 20.
 
 ## 6. Verification performed
 
@@ -226,9 +260,9 @@ npx expo-doctor         # 20/20 checks pass
 ```
 
 The web export is the check that matters for hydration: `web.output` is
-`"server"`, so every route — including the two creation forms — is rendered on
-the server during the export and would fail there if any module touched
-`window` or `document` at import time.
+`"server"`, so every route — including the company list with its modal and the
+two creation forms — is rendered on the server during the export and would fail
+there if any module touched `window` or `document` at import time.
 
 No automated tests were added: this repo has no test runner or `test` script, and
 `npm run lint` is still unconfigured. `system-architecture.md` §12.12 rule 12
@@ -246,3 +280,72 @@ must never hold a secret.
 Native modules were added (`expo-location`, `expo-sqlite`, `expo-secure-store`,
 NetInfo), so Expo Go is not sufficient: use `npx expo run:ios` / `run:android` or
 a development build. Background location remains disabled in `app.json`.
+
+### Reaching a backend that runs on the development machine
+
+The Go API runs on the developer's own machine, listening on `*:8080`. A desktop
+browser reaches it at `localhost:8080`, but a **physical device cannot**: there
+`localhost` is the phone itself, nothing answers, and every request fails with no
+response at all. The symptom is specific and misleading — the same build works on
+web and reports "Sin conexión con el servidor" on the device.
+
+`env.ts` therefore resolves the base URL in this order:
+
+1. `EXPO_PUBLIC_API_BASE_URL` when set. An explicit value always wins; this is
+   how staging, production or an HTTPS tunnel are pointed at.
+2. In development, on native, the **host that served the bundle**, read from
+   `Constants.expoConfig.hostUri` (`expo-constants`, already a dependency) and
+   combined with `EXPO_PUBLIC_API_DEV_PORT` (default `8080`). Metro and the API
+   run on the same machine, so the device gets `http://<dev-machine>:8080`
+   automatically and follows that machine across networks — no per-developer
+   `.env.local`, and the failure above becomes impossible by construction.
+3. The documented `http://localhost:8080` default.
+
+Web is deliberately excluded from step 2: `web.output` is `"server"`, so the
+value has to be identical on the server and in the browser or hydration would
+mismatch — and on web the page and the backend already share a host.
+
+`.env` consequently does **not** set `EXPO_PUBLIC_API_BASE_URL`. Setting it pins
+every platform, including the device, which is right for a real backend and
+wrong for a laptop whose address changes with the network.
+
+Plain HTTP to a LAN address is still blocked by default on both platforms, so
+`app.json` carries two allowances:
+
+- **iOS**: `NSAllowsLocalNetworking` under
+  `ios.infoPlist.NSAppTransportSecurity`. This is Apple's key for cleartext to
+  local-network addresses; it hardcodes no DHCP address and, unlike
+  `NSAllowsArbitraryLoads`, leaves TLS mandatory for the public internet.
+- **Android**: `usesCleartextTraffic: true` through `expo-build-properties`
+  (added as a dependency for this). Android has no per-host switch in Expo's
+  config, so this one is global.
+
+Both are **development allowances** and contradict `security.md` §5 ("use HTTPS
+in production"); they must be removed once the backend is served over TLS.
+`validateEnvConfig` refuses plain HTTP in production builds, and in development
+it now warns only for hosts outside loopback and the RFC 1918 ranges — a LAN
+backend is the normal case and no longer trips it.
+
+Consequences to keep in mind:
+
+1. `EXPO_PUBLIC_*` values are inlined at bundle time, so Metro must be restarted
+   with `npx expo start --clear` after editing `.env`. A running Metro keeps
+   serving the previous value, which is itself a common source of this
+   confusion.
+2. The two allowances are native configuration: they apply to a **development
+   build** (`npx expo run:ios` / `run:android`), not to Expo Go, which uses its
+   own manifest.
+3. On an Android **emulator** `hostUri` can resolve to `localhost`, because the
+   CLI sets up `adb reverse`. Add `adb reverse tcp:8080 tcp:8080` for the API
+   too, or set `EXPO_PUBLIC_API_BASE_URL=http://10.0.2.2:8080`.
+4. On web the browser calls the backend directly, so the Go API must return CORS
+   headers for the web origin, and a page served over HTTPS blocks a cleartext
+   request as mixed content. Neither can be fixed from client code.
+5. The SSR server bundle reads `process.env` at runtime instead of inlining it,
+   so a deployed web server needs the variable in its own environment. No screen
+   fetches during server rendering today, so nothing depends on it yet.
+
+`Cuenta → Diagnóstico` has a "Probar conexión" action (development only) that
+calls `/health` and `/health/ready` through `core/api/health.ts`, so an
+unreachable port can be told apart from a backend that is up but has no
+database.

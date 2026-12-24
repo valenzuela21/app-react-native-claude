@@ -1,4 +1,4 @@
-import { useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useRouter } from 'expo-router';
 import { ScrollView, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -13,6 +13,8 @@ import { MetricGrid, MetricTile } from '@/components/ui/metric-tile';
 import { Monogram } from '@/components/ui/monogram';
 import { ScreenHeader } from '@/components/ui/screen-header';
 import { StatusPill } from '@/components/ui/status-pill';
+import { toUserMessage } from '@/core/api/errors';
+import { checkApiHealth } from '@/core/api/health';
 import { API_URL } from '@/core/config/env';
 import { useAuthStore } from '@/core/store/slices/auth.slice';
 import { useTrackingStore } from '@/core/store/slices/tracking.slice';
@@ -37,6 +39,9 @@ export function AccountScreen() {
   const selectVehicle = useTrackingStore((state) => state.selectVehicle);
 
   const sync = useSyncStatus();
+  // Development-only connectivity probe: a user-triggered check, so it is a
+  // mutation rather than a query that would fire on mount.
+  const health = useMutation({ mutationFn: checkApiHealth });
   const unsyncedCount = sync.counts.pending + sync.counts.syncing + sync.counts.failed;
   const isPlatformAdmin = user?.role === 'platform_admin';
 
@@ -80,21 +85,31 @@ export function AccountScreen() {
             ) : null}
           </Card>
 
-          {isPlatformAdmin ? (
-            <Card>
-              <ThemedText type="caption" themeColor="textSecondary">
-                Administración de plataforma
-              </ThemedText>
-              <ThemedText type="small" themeColor="textSecondary">
-                Como administrador de plataforma puedes registrar nuevas empresas.
-              </ThemedText>
+          {/* Visible to every role: per `backend-architecture.md` §4.1 a user
+              without `platform_admin` still receives their own company from
+              `GET /companies`. */}
+          <Card>
+            <ThemedText type="caption" themeColor="textSecondary">
+              {isPlatformAdmin ? 'Administración de plataforma' : 'Empresa'}
+            </ThemedText>
+            <ThemedText type="small" themeColor="textSecondary">
+              {isPlatformAdmin
+                ? 'Como administrador de plataforma puedes consultar y registrar empresas.'
+                : 'Consulta los datos de la empresa a la que pertenece tu cuenta.'}
+            </ThemedText>
+            <AppButton
+              label={isPlatformAdmin ? 'Ver empresas' : 'Ver mi empresa'}
+              variant="secondary"
+              onPress={() => router.push('/company')}
+            />
+            {isPlatformAdmin ? (
               <AppButton
                 label="Crear empresa"
-                variant="secondary"
+                variant="ghost"
                 onPress={() => router.push('/company/new')}
               />
-            </Card>
-          ) : null}
+            ) : null}
+          </Card>
 
           <Card>
             <ThemedText type="caption" themeColor="textSecondary">
@@ -128,6 +143,29 @@ export function AccountScreen() {
               <InfoRow
                 label="Envío GPS"
                 value={sync.isSyncConfigured ? 'Configurado' : 'No configurado'}
+              />
+
+              {health.data ? (
+                <InlineBanner
+                  tone={
+                    health.data.isReachable && health.data.isDatabaseReady !== false
+                      ? 'success'
+                      : 'warning'
+                  }
+                  message={health.data.message}
+                />
+              ) : null}
+
+              {health.error ? (
+                <InlineBanner tone="danger" message={toUserMessage(health.error)} />
+              ) : null}
+
+              <AppButton
+                label="Probar conexión"
+                variant="secondary"
+                size="small"
+                isLoading={health.isPending}
+                onPress={() => health.mutate()}
               />
             </Card>
           ) : null}

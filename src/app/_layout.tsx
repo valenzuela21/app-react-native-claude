@@ -89,6 +89,13 @@ export default function RootLayout() {
               options={{ headerShown: true, title: 'Nuevo vehículo' }}
             />
             <Stack.Screen
+              name="company/index"
+              options={{ headerShown: true, title: 'Empresas' }}
+            />
+            {/* The list offers the same creation form in a modal; this route
+                stays because it is a real URL that survives a deep link and a
+                web reload. */}
+            <Stack.Screen
               name="company/new"
               options={{ headerShown: true, title: 'Nueva empresa' }}
             />

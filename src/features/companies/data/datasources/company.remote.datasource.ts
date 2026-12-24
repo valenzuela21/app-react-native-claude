@@ -10,6 +10,11 @@ import type { CreateCompanyRequestDto } from '../dto/company.dto';
  * normalization stay centralized (`backend-architecture.md` §9).
  */
 export const companyRemoteDataSource = {
+  async list(params: Record<string, string | number | boolean>): Promise<unknown> {
+    const response = await apiClient.get(COMPANY_ENDPOINTS.root, { params });
+    return response.data;
+  },
+
   async create(body: CreateCompanyRequestDto): Promise<unknown> {
     const response = await apiClient.post(COMPANY_ENDPOINTS.root, body);
     return response.data;

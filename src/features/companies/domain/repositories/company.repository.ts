@@ -1,7 +1,16 @@
-import type { Company, NewCompany } from '../entities/company';
+import type { Company, CompanyPage, CompanyQuery, NewCompany } from '../entities/company';
 
 /** Repository contract for company data access. */
 export interface CompanyRepository {
+  /**
+   * Lists companies visible to the authenticated account
+   * (`backend-architecture.md` §4.1).
+   *
+   * Users without `platform_admin` receive only their own company, and the
+   * total is 1 regardless of the filters sent.
+   */
+  getCompanies(query: CompanyQuery): Promise<CompanyPage>;
+
   /**
    * Creates a company. Requires `platform_admin`; a `company_admin` receives
    * 403 (`backend-architecture.md` §4.2).
